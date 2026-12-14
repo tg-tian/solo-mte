@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { getCurrentUserId } from '../utils/current-user';
 import { FunctionGroup, FunctionGroupItem, FunctionItem, MenuGroup, MenuGroupItem, UseConfig, UseMenuData } from './types';
 import { ref } from 'vue';
 
@@ -138,15 +139,12 @@ export function useMenuData(): UseMenuData {
      * @param functionSourceUri 功能菜单数据源Url
      * @returns 
      */
-    function getFunctionData(functionSourceUri: string): Promise<any[]> {
-        return new Promise<any[]>((resolve, reject) => {
-            axios.get(functionSourceUri).then((response) => {
-                const functionData = response.data;
-                resolve(functionData);
-            }, (error) => {
-                resolve([]);
-            });
-        });
+    async function getFunctionData(functionSourceUri: string): Promise<any[]> {
+        const [items, userId] = await Promise.all([
+            axios.get(functionSourceUri).then(response => response.data).catch(() => []),
+            getCurrentUserId().catch(() => '')
+        ]);
+        return items.filter(item => !item.adminOnly || userId === 'admin');
     }
 
     /**

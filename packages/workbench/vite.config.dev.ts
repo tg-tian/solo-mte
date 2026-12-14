@@ -16,6 +16,10 @@ export default defineConfig(({ mode }) => {
             host: '0.0.0.0',
             port: 5173,
             proxy: {
+                '/solo-mte-8080': {
+                    target: 'http://127.0.0.1:8080',
+                    rewrite: path => path.replace(/^\/solo-mte-8080/, '')
+                },
                 "/api": {
                     target: "http://localhost:5200",
                     changeOrigin: true,
@@ -42,6 +46,7 @@ export default defineConfig(({ mode }) => {
             rollupOptions: {
                 input: {
                     main: resolve(__dirname, 'index.html'),
+                    permissions: resolve(__dirname, 'apps/platform/permissions/customize/access/index.html'),
                     domain: resolve(__dirname, 'apps/platform/domain-platform/customize/domain/index.html'),
                     scenario: resolve(__dirname, 'apps/platform/scenario-platform/customize/scenario/index.html'),
                     'device-model-list': resolve(__dirname, 'apps/meta-modeling/meta-modeling-l2/meta-modeling-l3/device-model-list/index.html'),

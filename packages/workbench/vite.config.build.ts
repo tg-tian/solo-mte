@@ -5,6 +5,7 @@ import { resolve } from 'path';
 
 const ROLLUP_INPUT = {
     main: resolve(__dirname, 'index.html'),
+    permissions: resolve(__dirname, 'apps/platform/permissions/customize/access/index.html'),
     domain: resolve(__dirname, 'apps/platform/domain-platform/customize/domain/index.html'),
     scenario: resolve(__dirname, 'apps/platform/scenario-platform/customize/scenario/index.html'),
     'device-model-list': resolve(__dirname, 'apps/meta-modeling/meta-modeling-l2/meta-modeling-l3/device-model-list/index.html'),

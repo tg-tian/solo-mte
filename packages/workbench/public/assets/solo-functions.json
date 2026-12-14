@@ -463,5 +463,30 @@
         "pinyin": null,
         "simpinyin": null,
         "child": null
+    },
+    {
+        "id": "PermissionLCDP",
+        "code": "permissions",
+        "name": "权限管理",
+        "parentId": "CustomizeLCDP",
+        "layer": "2",
+        "adminOnly": true
+    },
+    {
+        "id": "PermissionGroupLCDP",
+        "code": "customize",
+        "name": "用户授权",
+        "parentId": "PermissionLCDP",
+        "layer": "3",
+        "adminOnly": true
+    },
+    {
+        "id": "PermissionAccessLCDP",
+        "code": "access",
+        "name": "用户权限",
+        "parentId": "PermissionGroupLCDP",
+        "layer": "4",
+        "menuPath": "apps/platform/permissions/customize/access/index.html",
+        "adminOnly": true
     }
 ]

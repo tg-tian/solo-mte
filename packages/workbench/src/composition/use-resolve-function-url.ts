@@ -14,6 +14,10 @@ export function useResolveFunctionUrl(config: UseConfig) {
      */
     function resolve(functionItem: FunctionItem) {
         const { resolveFunctionUri } = config.options;
+        // Workbench 自带的定制平台页面没有 iGIX 功能注册记录。
+        if (functionItem.menuPath?.startsWith('apps/platform/')) {
+            return Promise.resolve(`${import.meta.env.BASE_URL}${functionItem.menuPath}`);
+        }
         const url = `${resolveFunctionUri}/${functionItem.id}`;
         return new Promise<string>((resolve) => {
             axios.get(url).then((response) => {
