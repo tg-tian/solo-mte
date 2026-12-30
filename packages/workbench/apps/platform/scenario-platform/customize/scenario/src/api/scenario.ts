@@ -1,10 +1,12 @@
 import request from '../utils/request';
+import type { AxiosResponse } from 'axios';
+import { notifySceneChange } from '../../../../../../../src/utils/scene-change';
 import type { AreaRecord, AreaPolygonInfo, DomainOption, PolygonPoint, ScenarioRecord } from '../types/models';
 
 // HTTPS 走 nginx 代理，HTTP 直连 8080（兼容 dev 模式）
 const host = typeof location !== 'undefined' && location.protocol === 'https:'
   ? '/solo-mte-8080'
-  : ((import.meta as any).env?.VITE_BASE_PATH || '');
+  : ((import.meta as any).env?.VITE_BASE_PATH || '/solo-mte-8080');
 const statusMap: Record<string, string> = {
   '0': '0',
   '1': '1',
@@ -121,6 +123,15 @@ export interface SaveAreaPayload {
   parentId?: number;
 }
 
+export async function getActiveSceneId(): Promise<string> {
+  try {
+    const response = await request.get(`${host}/active-scene`);
+    return String(response.data?.sceneId ?? '');
+  } catch (error) {
+    return '';
+  }
+}
+
 export async function getScenarioList(domainId?: string) {
   const uri = domainId ? `${host}/scenes?domainId=${domainId}` : `${host}/all-scenes`;
   try {
@@ -144,20 +155,25 @@ export async function uploadImage(file: File) {
   });
 }
 
+function sceneSaved(response: AxiosResponse) {
+  notifySceneChange(response.config.params?.tenantId);
+  return response;
+}
+
 export async function createScenario(payload: SaveScenarioPayload) {
-  return request.post(`${host}/scenes`, payload);
+  return request.post(`${host}/scenes`, payload).then(sceneSaved);
 }
 
 export async function updateScenario(sceneId: string, payload: SaveScenarioPayload) {
-  return request.put(`${host}/scenes/${sceneId}`, payload);
+  return request.put(`${host}/scenes/${sceneId}`, payload).then(sceneSaved);
 }
 
 export async function deleteScenario(sceneId: string) {
-  return request.delete(`${host}/scenes/${sceneId}`);
+  return request.delete(`${host}/scenes/${sceneId}`).then(sceneSaved);
 }
 
 export async function publishScenario(payload: PublishScenarioPayload) {
-  return request.post(`${host}/scenes/publish`, payload);
+  return request.post(`${host}/scenes/publish`, payload).then(sceneSaved);
 }
 
 export async function downloadScenarioConfig(sceneId: string) {

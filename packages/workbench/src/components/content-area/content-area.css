@@ -1,7 +1,7 @@
 .f-admin-main-header {
     height: 60px;
     width: 100%;
-    background-image: url(./assets/images/top.svg);
+    background-image: url(/assets/images/top.svg);
 }
 
 .f-admin-main-tabs {

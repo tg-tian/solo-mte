@@ -10,7 +10,7 @@ if [ -z "$ZIP_FILE" ]; then
 fi
 
 if [ "$#" -gt 2 ]; then
-    echo "Usage: bash scripts/sp-initialize.sh <scene.zip> [userId]"
+    echo "Usage: bash scripts/sp-initialize.sh <scene.zip> [tenantId]"
     exit 1
 fi
 
@@ -22,8 +22,8 @@ fi
 echo "Scene init:"
 echo "  ZIP_FILE:        $ZIP_FILE"
 
-bash "$SCRIPT_DIR/sp-import.sh" "$ZIP_FILE" "${2:-${SOLO_USER_ID:-}}"
+bash "$SCRIPT_DIR/sp-import.sh" "$ZIP_FILE" "${2:-${SOLO_TENANT_ID:-}}"
 
-echo "IDE loads scenes and resources from the backend by current userId."
+echo "IDE loads the active published scene for the signed-in tenant."
 
 echo "Scene init complete."

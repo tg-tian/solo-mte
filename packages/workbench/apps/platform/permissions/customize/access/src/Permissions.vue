@@ -2,12 +2,12 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Search, Refresh, Check, UserFilled } from '@element-plus/icons-vue';
-import { loadPermissions, message, savePermissions, searchUsers } from './permissions';
-import type { Device, Group, Item, Selection, User } from './permissions';
+import { loadPermissions, message, savePermissions, searchTenants } from './permissions';
+import type { Device, Group, Item, Selection, Tenant } from './permissions';
 
-const users = ref<User[]>([]);
+const tenants = ref<Tenant[]>([]);
 const keyword = ref('');
-const active = ref<User>();
+const active = ref<Tenant>();
 const searching = ref(false);
 const busy = ref(false);
 const saving = ref(false);
@@ -21,11 +21,16 @@ const devices = ref<Device[]>([]);
 const before = ref<Selection>();
 const draft = ref<Selection>();
 const clone = (s: Selection): Selection => JSON.parse(JSON.stringify(s));
-const signature = (s: Selection) => JSON.stringify([s.inherit, ...[s.domains,s.scenes,s.models,s.devices].map(a => [...a].sort())]);
+const signature = (s: Selection) => JSON.stringify([s.activeSceneId, s.inherit, ...[s.domains,s.scenes,s.models,s.devices].map(a => [...a].sort())]);
 const dirty = computed(() => !!draft.value && !!before.value && signature(draft.value) !== signature(before.value));
 const allowedModels = computed(() => new Set(items.value.models.filter(m => draft.value?.models.includes(m.id)).map(m => m.code)));
+const published = computed(() => items.value.scenes.filter(s =>
+  String(s.status) === '1' && draft.value?.scenes.includes(s.id)));
 const eligible = computed(() => devices.value.filter(d => allowedModels.value.has(d.modelId)));
 const visible = computed(() => eligible.value.filter(d => draft.value?.inherit || draft.value?.devices.includes(d.id)));
+// 接入平台重启后，部分设备要等下一次上报才会出现，保存场景时保留它们的原授权。
+const unavailable = computed(() => (draft.value?.devices || []).filter(id => !devices.value.some(d => d.id === id)));
+const selectedDevices = () => [...visible.value.map(d => d.id), ...unavailable.value];
 const rows = computed(() => {
   const group = current.value;
   const data = group === 'devices' ? devices.value : items.value[group];
@@ -49,10 +54,10 @@ async function search() {
   searching.value = true;
   listError.value = '';
   try {
-    const result = await searchUsers(keyword.value.trim());
-    if (id === request) users.value = result;
+    const result = await searchTenants(keyword.value.trim());
+    if (id === request) tenants.value = result;
   } catch (e) {
-    if (id === request) { listError.value = message(e); users.value = []; }
+    if (id === request) { listError.value = message(e); tenants.value = []; }
   } finally { if (id === request) searching.value = false; }
 }
 let timer: ReturnType<typeof setTimeout>;
@@ -60,19 +65,19 @@ watch(keyword, () => { clearTimeout(timer); timer = setTimeout(search, 300); });
 onMounted(search);
 watch(current, () => { filter.value = ''; });
 
-async function select(user: User) {
+async function select(tenant: Tenant) {
   if (busy.value || saving.value) return;
   if (dirty.value) {
     try { await ElMessageBox.confirm('未保存的修改将丢失，是否继续？', '放弃修改', { confirmButtonText: '继续', cancelButtonText: '取消' }); }
     catch { return; }
   }
-  active.value = user;
+  active.value = tenant;
   error.value = '';
   before.value = draft.value = undefined;
   busy.value = true;
   filter.value = '';
   try {
-    const res = await loadPermissions(user.id);
+    const res = await loadPermissions(tenant.id);
     items.value = res.items;
     devices.value = res.devices;
     before.value = res.selection;
@@ -84,9 +89,12 @@ function toggle(ids: (number|string)[], enabled: boolean) {
   const s = draft.value!;
   const selected = new Set<number|string>(s[current.value]);
   ids.forEach(id => enabled ? selected.add(id) : selected.delete(id));
+  if (current.value === 'scenes' && s.activeSceneId != null && !selected.has(s.activeSceneId)) {
+    s.activeSceneId = null;
+  }
   if (current.value === 'devices') s.devices = [...selected] as string[];
   else s[current.value] = [...selected] as number[];
-  if (current.value === 'models' && !s.inherit) s.devices = visible.value.map(d => d.id);
+  if (current.value === 'models' && !s.inherit) s.devices = selectedDevices();
 }
 function setMode(inherit: boolean) {
   const s = draft.value!;
@@ -103,10 +111,10 @@ async function save() {
   error.value = '';
   try {
     const selection = clone(draft.value);
-    selection.devices = selection.inherit ? [] : visible.value.map(d => d.id);
+    selection.devices = selection.inherit ? [] : selectedDevices();
     before.value = await savePermissions(active.value.id, before.value, selection);
     reset();
-    ElMessage.success('已保存 ' + active.value.code + ' 的权限');
+    ElMessage.success('已保存 ' + active.value.name + ' 的权限');
   } catch (e) { error.value = message(e); }
   finally { saving.value = false; }
 }
@@ -117,28 +125,28 @@ async function save() {
     <h1>权限管理</h1>
     <div class="workspace">
       <aside>
-        <h2>选择用户</h2>
-        <el-input v-model="keyword" clearable placeholder="搜索账号或姓名" :prefix-icon="Search" />
+        <h2>选择租户</h2>
+        <el-input v-model="keyword" clearable placeholder="搜索租户名称或 ID" :prefix-icon="Search" />
         <div v-loading="searching" class="people">
           <div class="notice" v-if="listError">{{ listError }} <el-button link type="primary" @click="search">重试</el-button></div>
-          <el-empty v-else-if="!users.length && !searching" description="未找到用户" :image-size="60" />
-          <button v-for="u in users" :key="u.id" class="person" :class="{active:active?.id===u.id}"
+          <el-empty v-else-if="!tenants.length && !searching" description="未找到租户" :image-size="60" />
+          <button v-for="u in tenants" :key="u.id" class="person" :class="{active:active?.id===u.id}"
             :disabled="saving || busy" :title="u.id" @click="select(u)">
-            <span class="avatar">{{ (u.name || u.code).slice(0,1) }}</span>
-            <span class="identity"><b>{{ u.name || u.code }}</b><small>{{ u.code }}</small></span>
+            <span class="avatar">{{ (u.name || u.id).slice(0,1) }}</span>
+            <span class="identity"><b>{{ u.name || u.id }}</b><small>{{ u.id }}</small></span>
             <el-icon v-if="active?.id===u.id"><Check /></el-icon>
           </button>
-          <small v-if="users.length>=50">最多显示 50 条，请输入更完整的账号或姓名</small>
+          <small v-if="tenants.length>=50">最多显示 50 条，请输入更完整的租户名称或 ID</small>
         </div>
       </aside>
       <section v-loading="busy">
         <div v-if="!active" class="start">
           <el-icon :size="38"><UserFilled /></el-icon>
-          <h2>请先选择用户</h2><p>从左侧选择账号，查看或修改可见资源。</p>
+          <h2>请先选择租户</h2><p>从左侧选择租户，查看或修改可见资源。</p>
         </div>
         <template v-else>
           <header>
-            <div><h2>{{ active.name || active.code }} <small>{{ active.code }}</small></h2><small>用户 ID　{{ active.id }}</small></div>
+            <div><h2>{{ active.name || active.id }}</h2><small>租户 ID　{{ active.id }}</small></div>
             <el-button :icon="Refresh" :disabled="saving || busy" @click="select(active)">重新加载</el-button>
           </header>
           <el-alert v-if="error" :title="error" type="error" show-icon :closable="false" />
@@ -148,12 +156,24 @@ async function save() {
                 <template #label>{{ label }} <span class="count">{{ key==='devices' ? visible.length : draft[key].length }}</span></template>
               </el-tab-pane>
             </el-tabs>
+            <div class="mode" v-if="current==='scenes'">
+              <span>生效场景</span>
+              <el-select v-model="draft.activeSceneId" clearable :value-on-clear="null" filterable
+                :disabled="saving" style="width: 240px" placeholder="未设置生效场景">
+                <el-option v-for="scene in published" :key="scene.id" :label="scene.name" :value="scene.id" />
+              </el-select>
+              <small>只能选择已勾选且已发布的场景，租户下所有用户共用。</small>
+            </div>
             <div class="mode" v-if="current==='devices'">
               <el-radio-group :model-value="draft.inherit" :disabled="saving" @change="v=>setMode(Boolean(v))">
                 <el-radio :value="true">按设备模型自动可见</el-radio>
                 <el-radio :value="false">仅显示指定设备</el-radio>
               </el-radio-group>
               <small>{{ draft.inherit ? '包含已选模型下的现有和后续接入设备。' : '只可勾选已授权模型下的设备，不勾选则全部隐藏。' }}</small>
+            </div>
+            <div v-if="current==='devices' && unavailable.length" class="mode">
+              <small>以下已授权设备暂未发现，保存时仍会保留。点击 × 可移除授权。</small>
+              <el-tag v-for="id in unavailable" :key="id" :closable="!saving" @close="toggle([id], false)">{{ id }}</el-tag>
             </div>
             <div class="tools">
               <el-input v-model="filter" clearable :prefix-icon="Search" placeholder="搜索名称或编号" />
@@ -167,12 +187,13 @@ async function save() {
                 <el-checkbox :model-value="r.checked" :disabled="saving || r.disabled"
                   :aria-label="r.name" @change="v=>toggle([r.id],!!v)"/>
                 <span class="identity"><b>{{ r.name }}</b><small>{{ r.code }}</small></span>
+                <el-tag v-if="current==='scenes' && draft.activeSceneId===r.id" type="success" size="small">生效中</el-tag>
                 <span class="details">{{ r.info }}</span>
                 <el-tag v-if="r.missing" type="info" size="small">未关联模型</el-tag>
               </label>
             </div>
             <footer>
-              <small>{{ dirty ? '有未保存的修改' : '修改仅对当前用户生效' }}</small>
+              <small>{{ dirty ? '有未保存的修改' : '保存后对该租户下所有用户生效' }}</small>
               <el-button :disabled="!dirty || saving" @click="reset">撤销修改</el-button>
               <el-button type="primary" :disabled="!dirty" :loading="saving" @click="save">保存权限</el-button>
             </footer>

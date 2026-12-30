@@ -1,4 +1,4 @@
-import { withCurrentUser } from '../../../../../../../src/utils/current-user';
+import { withCurrentTenant } from '../../../../../../../src/utils/current-user';
 import axios from 'axios';
 
 const service = axios.create({
@@ -6,7 +6,7 @@ const service = axios.create({
 });
 
 service.interceptors.request.use(
-  withCurrentUser,
+  withCurrentTenant,
   (error) => Promise.reject(error)
 );
 

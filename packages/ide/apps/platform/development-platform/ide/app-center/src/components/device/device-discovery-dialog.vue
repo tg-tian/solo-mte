@@ -66,6 +66,10 @@ function getReasonText(reason?: Device['inaccessibleReason']) {
       return '设备库地址未配置'
     case 'missing_model':
       return '缺少对应设备元模型'
+    case 'device_not_granted':
+      return '当前租户未获此设备的使用权限'
+    case 'missing_tenant_model':
+      return '当前租户未关联该设备模型'
     case 'missing_mapper':
       return '缺少对应 Mapper'
     case 'mapper_error':

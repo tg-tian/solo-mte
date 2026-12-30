@@ -4,7 +4,8 @@ import { FunctionItem, UseConfig } from "./types";
 export function useResolveFunctionUrl(config: UseConfig) {
 
     function fallbackResolveFunctionUri(item: FunctionItem): string {
-        return `/apps/workbench/apps/${item.appDomain}/${item.appModule}/${item.appGroup}/${item.code}/index.html`;
+        const path = item.menuPath || `apps/${item.appDomain}/${item.appModule}/${item.appGroup}/${item.code}/index.html`;
+        return `${import.meta.env.BASE_URL}${path.replace(/^\/+/, '')}`;
     }
 
     /**
@@ -14,9 +15,12 @@ export function useResolveFunctionUrl(config: UseConfig) {
      */
     function resolve(functionItem: FunctionItem) {
         const { resolveFunctionUri } = config.options;
-        // Workbench 自带的定制平台页面没有 iGIX 功能注册记录。
-        if (functionItem.menuPath?.startsWith('apps/platform/')) {
-            return Promise.resolve(`${import.meta.env.BASE_URL}${functionItem.menuPath}`);
+        // 场景和领域菜单可省略 menuPath，目录由四级菜单编码组成。
+        const bundled = functionItem.menuPath?.startsWith('apps/platform/') ||
+            functionItem.menuPath?.startsWith('apps/meta-modeling/') ||
+            (functionItem.appDomain === 'platform' && functionItem.appGroup === 'customize');
+        if (bundled || !resolveFunctionUri) {
+            return Promise.resolve(fallbackResolveFunctionUri(functionItem));
         }
         const url = `${resolveFunctionUri}/${functionItem.id}`;
         return new Promise<string>((resolve) => {

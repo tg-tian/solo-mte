@@ -3,6 +3,7 @@ import type { InternalAxiosRequestConfig } from 'axios';
 
 export interface RuntimeUser {
     userId: string;
+    tenantId: string;
     [key: string]: any;
 }
 
@@ -18,10 +19,15 @@ export function getCurrentUser(): Promise<RuntimeUser> {
             if (typeof userId !== 'string' || !userId.trim() || userId.trim().length > 128) {
                 throw new Error('Invalid userId');
             }
-            return { ...data.userInfo, userId: userId.trim() };
+            const value = data.userInfo.tenantId;
+            const tenantId = typeof value === 'string' || Number.isSafeInteger(value) ? String(value) : '';
+            if (!/^[1-9][0-9]{0,18}$/.test(tenantId) || (tenantId.length === 19 && tenantId > '9223372036854775807')) {
+                throw new Error('Invalid tenantId');
+            }
+            return { ...data.userInfo, userId: userId.trim(), tenantId };
         }).catch(() => {
             currentUser = undefined;
-            throw new Error('获取当前用户失败，请登录运行环境后刷新页面');
+            throw new Error('获取当前用户或租户失败，请登录运行环境后刷新页面');
         });
     }
     return currentUser;
@@ -31,7 +37,13 @@ export async function getCurrentUserId(): Promise<string> {
     return (await getCurrentUser()).userId;
 }
 
-export async function withCurrentUser(config: InternalAxiosRequestConfig): Promise<InternalAxiosRequestConfig> {
-    config.params = { ...config.params, userId: await getCurrentUserId() };
+export async function getCurrentTenantId(): Promise<string> {
+    return (await getCurrentUser()).tenantId;
+}
+
+export async function withCurrentTenant(config: InternalAxiosRequestConfig): Promise<InternalAxiosRequestConfig> {
+    const params = { ...config.params, tenantId: await getCurrentTenantId() };
+    delete params.userId;
+    config.params = params;
     return config;
 }

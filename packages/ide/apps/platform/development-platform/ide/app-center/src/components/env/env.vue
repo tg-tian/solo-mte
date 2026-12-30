@@ -53,10 +53,10 @@
             <template #default="scope">
               <el-image
                 v-if="scope.row.image"
-                :src="resolveImageUrl(scope.row.image) || scope.row.image"
+                :src="resolveImageUrl(scope.row.image, tenantId) || scope.row.image"
                 fit="cover"
                 class="area-image"
-                :preview-src-list="[resolveImageUrl(scope.row.image) || scope.row.image]"
+                :preview-src-list="[resolveImageUrl(scope.row.image, tenantId) || scope.row.image]"
                 preview-teleported
               />
               <el-empty v-else :image-size="32" description="无图片" />
@@ -116,10 +116,15 @@
       <el-empty v-else description="暂无区域树数据" />
     </el-dialog>
 
-    <el-dialog v-model="formDialogVisible" :title="isEdit ? '编辑区域' : '新增区域'" width="520px">
-      <el-form ref="areaFormRef" :model="areaForm" label-width="100px">
+    <el-dialog v-model="formDialogVisible" :title="isEdit ? '编辑区域' : '新增区域'" width="520px"
+      :show-close="!submitting" :close-on-click-modal="!submitting" :close-on-press-escape="!submitting"
+      @close="pendingImage = null">
+      <el-form ref="areaFormRef" :model="areaForm" :disabled="submitting" label-width="100px">
+        <el-form-item v-if="!isEdit" label="区域ID" required>
+          <el-input-number v-model="areaForm.id" :min="1" :max="Number.MAX_SAFE_INTEGER" :precision="0" />
+        </el-form-item>
         <el-form-item label="区域名称" required>
-          <el-input v-model="areaForm.name" placeholder="请输入区域名称" />
+          <el-input v-model="areaForm.name" placeholder="请输入区域名称" :maxlength="255" show-word-limit />
         </el-form-item>
         <el-form-item label="区域描述">
           <el-input v-model="areaForm.description" type="textarea" :rows="3" placeholder="请输入区域描述" />
@@ -130,15 +135,21 @@
             <el-option v-for="item in parentAreaOptions" :key="item.id" :label="item.name" :value="item.id" />
           </el-select>
         </el-form-item>
-        <el-form-item label="图片地址">
-          <el-input v-model="areaForm.image" placeholder="请输入图片地址（可选）" />
+        <el-form-item label="区域图片">
+          <div class="area-image-picker">
+            <el-image v-if="imagePreview" :src="imagePreview" fit="cover" class="area-image" />
+            <el-upload accept="image/*" :auto-upload="false" :show-file-list="false" :on-change="selectImage" :disabled="submitting">
+              <el-button :disabled="submitting">{{ imagePreview ? '更换图片' : '选择图片' }}</el-button>
+            </el-upload>
+            <el-button v-if="imagePreview" link :disabled="submitting" @click="clearImage">移除</el-button>
+          </div>
         </el-form-item>
         <el-form-item v-if="isEdit" label="区域空间">
           <span class="form-tip">保存后请使用列表中的"编辑空间"按钮调整空间多边形。</span>
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="formDialogVisible = false">取消</el-button>
+        <el-button :disabled="submitting" @click="formDialogVisible = false">取消</el-button>
         <el-button type="primary" :loading="submitting" @click="submitAreaForm">保存</el-button>
       </template>
     </el-dialog>
@@ -168,14 +179,17 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
-import { ElMessage, ElMessageBox, type FormInstance } from 'element-plus'
+import { computed, inject, onMounted, reactive, ref, watchEffect } from 'vue'
+import { ElMessage, ElMessageBox, type FormInstance, type UploadFile } from 'element-plus'
+import { uploadAreaImage } from '../../api/area'
 import { useSceneStore } from '../../store/scene'
 import { useAreaStore, resolveImageUrl } from '../../store/area'
 import type { Area, AreaPolygonInfo, PolygonPoint } from '../../types/scene'
 import PolygonCanvas from '../PolygonCanvas.vue'
+import { areaErrorMessage } from '../../utils/area-error'
 
 const props = defineProps<{ sceneId: number }>()
+const tenantId = inject<string>('tenantId', '')
 
 const sceneStore = useSceneStore()
 const areaStore = useAreaStore()
@@ -186,11 +200,39 @@ const editingAreaId = ref<number | null>(null)
 const submitting = ref(false)
 const areaFormRef = ref<FormInstance>()
 const areaForm = reactive({
+  id: undefined as number | undefined,
   name: '',
   description: '',
   parentId: -1 as number | null,
   image: '',
 })
+
+const pendingImage = ref<File | null>(null)
+const imagePreview = ref('')
+watchEffect((onCleanup) => {
+  if (pendingImage.value) {
+    const url = URL.createObjectURL(pendingImage.value)
+    imagePreview.value = url
+    onCleanup(() => URL.revokeObjectURL(url))
+  } else {
+    imagePreview.value = resolveImageUrl(areaForm.image, tenantId) || ''
+  }
+})
+
+function selectImage(upload: UploadFile) {
+  const file = upload.raw
+  if (!file) return
+  if (!file.type.startsWith('image/') || !file.size || file.size >= 5 * 1024 * 1024) {
+    ElMessage.error('请选择小于 5 MB 的非空图片')
+    return
+  }
+  pendingImage.value = file
+}
+
+function clearImage() {
+  pendingImage.value = null
+  areaForm.image = ''
+}
 
 const polygonDialogVisible = ref(false)
 const polygonEditingArea = ref<Area | null>(null)
@@ -258,6 +300,7 @@ function getParentAreaName(parentId: number | null) {
 
 function resetAreaForm() {
   areaForm.name = ''
+  areaForm.id = undefined
   areaForm.description = ''
   areaForm.parentId = -1
   areaForm.image = ''
@@ -319,7 +362,7 @@ async function closePolygonDialog() {
     polygonDialogVisible.value = false
   } catch (error) {
     console.error(error)
-    ElMessage.error('区域空间保存失败')
+    ElMessage.error(areaErrorMessage(error, '区域空间保存失败'))
   } finally {
     polygonSaving.value = false
   }
@@ -334,8 +377,17 @@ function polygonsEqual(a: PolygonPoint[], b: PolygonPoint[]) {
 }
 
 async function submitAreaForm() {
+  if (submitting.value) return
+  if (!isEdit.value && (!Number.isSafeInteger(areaForm.id) || !areaForm.id || areaForm.id <= 0)) {
+    ElMessage.error('请输入有效的区域ID')
+    return
+  }
   if (!props.sceneId) {
     ElMessage.error('缺少场景ID')
+    return
+  }
+  if (!isEdit.value && areaStore.areas.some((area) => area.id === areaForm.id)) {
+    ElMessage.error(`区域ID ${areaForm.id} 已存在，请使用其他ID`)
     return
   }
   if (!areaForm.name.trim()) {
@@ -345,6 +397,15 @@ async function submitAreaForm() {
 
   submitting.value = true
   try {
+    if (pendingImage.value) {
+      try {
+        areaForm.image = await uploadAreaImage(pendingImage.value)
+        pendingImage.value = null
+      } catch (error) {
+        ElMessage.error(areaErrorMessage(error, '上传区域图片失败'))
+        return
+      }
+    }
     if (isEdit.value && editingAreaId.value !== null) {
       const existing = areaStore.areas.find((a) => a.id === editingAreaId.value)
       await areaStore.updateArea(editingAreaId.value, props.sceneId, {
@@ -357,6 +418,7 @@ async function submitAreaForm() {
       ElMessage.success('区域更新成功')
     } else {
       await areaStore.createArea(props.sceneId, {
+        id: areaForm.id,
         name: areaForm.name.trim(),
         description: areaForm.description.trim(),
         parentId: areaForm.parentId ?? -1,
@@ -367,10 +429,14 @@ async function submitAreaForm() {
     }
 
     formDialogVisible.value = false
-    await areaStore.fetchAreas(props.sceneId)
+    try {
+      await areaStore.fetchAreas(props.sceneId)
+    } catch {
+      ElMessage.warning('区域已保存，但列表刷新失败，请刷新页面查看')
+    }
   } catch (error) {
     console.error(error)
-    ElMessage.error(isEdit.value ? '区域更新失败' : '区域创建失败')
+    ElMessage.error(areaErrorMessage(error, isEdit.value ? '区域更新失败' : '区域创建失败'))
   } finally {
     submitting.value = false
   }
@@ -479,6 +545,12 @@ onMounted(async () => {
 .area-table-wrap {
   padding: 4px 0;
   overflow-x: auto;
+}
+
+.area-image-picker {
+  display: flex;
+  align-items: center;
+  gap: 12px;
 }
 
 .area-image {

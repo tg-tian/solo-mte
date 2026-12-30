@@ -1,4 +1,4 @@
-import { withCurrentUser } from './current-user';
+import { withCurrentTenant } from './current-user';
 import axios from 'axios' // 引入axios
 const baseURL = import.meta.env.VITE_APP_CENTER_BASE_URL || '/workbench'
 const service = axios.create({
@@ -7,7 +7,7 @@ const service = axios.create({
 })
 // http request 拦截器
 service.interceptors.request.use(
-  withCurrentUser,
+  withCurrentTenant,
   (error) => {
     console.error(error)
     return Promise.reject(error)
@@ -16,7 +16,7 @@ service.interceptors.request.use(
 // http response 拦截器
 service.interceptors.response.use(
   (response) => {
-    if (response.status !== 200) {
+    if (response.status < 200 || response.status >= 300) {
       console.log(response.data.message || '出现异常情况')
     }
     return response

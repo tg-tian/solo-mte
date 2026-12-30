@@ -8,7 +8,7 @@
         :saving="editSubmitting"
         mode="edit"
         @submit="saveScenarioDetail"
-        @cancel="handleScenarioDetailCancel"
+        @cancel="returnToList"
       />
       <el-empty v-else description="未找到场景信息" />
     </div>
@@ -20,7 +20,7 @@
       </div>
 
       <el-card shadow="never" class="search-card">
-        <el-form :inline="true" class="search-form">
+        <el-form :inline="true" class="search-form" @submit.prevent>
           <el-form-item label="场景名称" class="search-item">
             <el-input v-model="searchName" placeholder="请输入场景名称" clearable style="width: 240px" />
           </el-form-item>
@@ -49,8 +49,8 @@
             </div>
             <div class="listview-item-main">
               <h4 class="listview-item-title">{{ item.sceneName }}</h4>
-              <h5 class="listview-item-subtitle">{{ item.sceneCode }}</h5>
-              <span :class="getBadgeClass(item.status)">{{ statusText(item.status) }}</span>
+              <h5 class="listview-item-subtitle" :title="item.sceneCode">{{ item.sceneCode }}</h5>
+              <span :class="getBadgeClass(item.status)">{{ item.sceneId === activeSceneId ? '当前场景' : statusText(item.status) }}</span>
             </div>
           </div>
           <div class="f-scenario-card-content">
@@ -61,7 +61,7 @@
               <el-button text class="icon-btn" @click="openScenarioEdit(item)" title="编辑">
                 <i class="f-icon f-icon-edit-cardview"></i>
               </el-button>
-              <el-button text class="icon-btn" @click="openScenarioPlatform(item)" title="进入场景">
+              <el-button v-if="item.sceneId === activeSceneId" text class="icon-btn" @click="openScenarioPlatform(item)" title="进入当前场景">
                 <el-icon><Link /></el-icon>
               </el-button>
               <el-button text class="icon-btn icon-btn-danger" @click="handleDeleteScenario(item)" title="删除场景">
@@ -88,33 +88,16 @@
           @cancel="handleCreateCancel"
         />
       </el-dialog>
-
-      <el-dialog
-        v-model="detailDrawerVisible"
-        fullscreen
-        destroy-on-close
-        :show-close="false"
-        class="scenario-detail-dialog"
-      >
-        <ScenarioDetail
-          v-if="activeScenario"
-          :scenario="activeScenario"
-          :domains="domains"
-          :saving="editSubmitting"
-          mode="edit"
-          @submit="saveScenarioDetail"
-          @cancel="handleScenarioDetailCancel"
-        />
-      </el-dialog>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from 'vue';
+import { errorMessage } from '../../../../../../../src/utils/error-message';
+import { computed, onMounted, ref } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Delete, Link } from '@element-plus/icons-vue';
-import { createArea, createScenario, deleteScenario, getDomainOptions, getScenarioList, updateScenario } from '../api/scenario';
+import { createArea, createScenario, deleteScenario, getActiveSceneId, getDomainOptions, getScenarioList, updateScenario } from '../api/scenario';
 import { useScenarioStore } from '../store/scenario';
 import type { AreaRecord, DomainOption, ScenarioRecord } from '../types/models';
 import ScenarioDetail from './ScenarioDetail.vue';
@@ -128,9 +111,9 @@ const store = useScenarioStore();
 const searchName = ref('');
 const searchDomainId = ref('');
 const searchStatus = ref('');
+const activeSceneId = ref('');
 const domains = ref<DomainOption[]>([]);
 const activeScenario = ref<ScenarioRecord | null>(null);
-const detailDrawerVisible = ref(false);
 const editSubmitting = ref(false);
 const createDialogVisible = ref(false);
 const createSubmitting = ref(false);
@@ -151,12 +134,12 @@ const createScenarioModel = ref<ScenarioRecord>({
   polygon: []
 });
 
-// IDE 同在 5200 平台，从 origin root 绝对路径跳转
-const appCenterPath = '';
+const appCenterPath = '/apps/platform/development-platform/ide/app-center/index.html';
 
 const filteredScenarios = computed(() => {
   return store.scenarios.filter((item) => {
-    const nameMatched = !searchName.value || item.sceneName.includes(searchName.value);
+    const keyword = searchName.value.trim().toLocaleLowerCase();
+    const nameMatched = !keyword || item.sceneName.toLocaleLowerCase().includes(keyword);
     const domainMatched = !searchDomainId.value || item.domainId === searchDomainId.value;
     const statusMatched = !searchStatus.value || item.status === searchStatus.value;
     return nameMatched && domainMatched && statusMatched;
@@ -166,7 +149,12 @@ const filteredScenarios = computed(() => {
 async function refreshScenarios() {
   store.loading = true;
   try {
-    store.scenarios = await getScenarioList(searchDomainId.value || undefined);
+    const [scenarios, currentId] = await Promise.all([
+      getScenarioList(searchDomainId.value || undefined),
+      getActiveSceneId()
+    ]);
+    store.scenarios = scenarios;
+    activeSceneId.value = currentId;
   } finally {
     store.loading = false;
   }
@@ -220,13 +208,14 @@ function openScenarioEdit(scenario: ScenarioRecord) {
 }
 
 function openScenarioPlatform(scenario: ScenarioRecord) {
-  if (isPublished(scenario.status) && scenario.url) {
-    window.open(scenario.url, '_blank', 'noopener,noreferrer');
+  if (!isPublished(scenario.status) || scenario.sceneId !== activeSceneId.value) return;
+  const url = new URL(scenario.url?.trim() || appCenterPath, window.location.origin);
+  if (!['http:', 'https:'].includes(url.protocol)) {
+    ElMessage.warning('场景访问地址无效');
     return;
   }
-  const deployPath = `${appCenterPath}/apps/platform/development-platform/ide/app-center/index.html`.replace(/[ `' "]/g, '');
-  const url = new URL(deployPath, window.location.origin);
-  url.searchParams.append('scenarioId', scenario.sceneId);
+  // 兼容早期保存的链接，场景和身份均由当前会话决定。
+  for (const key of ['sceneId', 'tenantId', 'userId']) url.searchParams.delete(key);
   window.open(url.toString(), '_blank', 'noopener,noreferrer');
 }
 
@@ -244,7 +233,7 @@ async function handleDeleteScenario(scenario: ScenarioRecord) {
     if (error === 'cancel' || error === 'close') {
       return;
     }
-    ElMessage.error(error?.response?.data || '删除失败');
+    ElMessage.error(errorMessage(error, '删除失败'));
   }
 }
 
@@ -340,23 +329,16 @@ async function submitCreate(payload: ScenarioSubmitPayload) {
     }
 
     await refreshScenarios();
-    const createdScenario = store.scenarios.find((item) => item.sceneId === sceneId) || {
-      ...payload.scenario,
-      sceneId
-    };
-    activeScenario.value = createdScenario;
     createDialogVisible.value = false;
-    detailDrawerVisible.value = true;
-    await nextTick();
-    ElMessage.success('创建成功，已跳转到编辑页');
+    ElMessage.success('创建成功');
   } catch (error: any) {
-    ElMessage.error(error?.response?.data || error?.message || '创建失败');
+    ElMessage.error(errorMessage(error, '创建失败'));
   } finally {
     createSubmitting.value = false;
   }
 }
 
-async function saveScenarioDetail(payload: ScenarioSubmitPayload) {
+async function saveScenarioDetail(payload: ScenarioSubmitPayload, returnAfterSave = true) {
   editSubmitting.value = true;
   try {
     const targetStatus = payload.scenario.status === '1' ? '1' : '0';
@@ -377,26 +359,21 @@ async function saveScenarioDetail(payload: ScenarioSubmitPayload) {
     });
     ElMessage.success('保存成功');
     await refreshScenarios();
-    activeScenario.value = store.scenarios.find((item) => item.sceneId === payload.scenario.sceneId) || null;
-    if (!standaloneEditMode.value) {
-      detailDrawerVisible.value = false;
-    }
+    if (returnAfterSave) returnToList();
   } catch (error: any) {
-    ElMessage.error(error?.response?.data || '保存失败');
+    ElMessage.error(errorMessage(error, '保存失败'));
   } finally {
     editSubmitting.value = false;
   }
 }
 
-function handleScenarioDetailCancel() {
-  if (standaloneEditMode.value) {
-    const url = new URL(window.location.href);
-    url.search = '';
-    url.hash = '';
-    window.location.href = url.toString();
-    return;
-  }
-  detailDrawerVisible.value = false;
+function returnToList() {
+  const url = new URL(window.location.href);
+  url.searchParams.delete('mode');
+  url.searchParams.delete('sceneId');
+  window.history.replaceState(window.history.state, '', url);
+  standaloneEditMode.value = false;
+  activeScenario.value = null;
 }
 
 async function initializePage() {
@@ -439,6 +416,7 @@ onMounted(() => {
 .scenario-page {
   min-height: 100%;
   padding: 16px 20px;
+  overflow-y: auto;
 }
 .page-header {
   display: flex;
@@ -453,19 +431,24 @@ onMounted(() => {
   font-weight: 500;
 }
 .search-card {
+  flex-shrink: 0;
   margin-bottom: 16px;
   border: 1px solid #ebeff5;
 }
 .search-form {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
 }
 .search-item {
-  margin-bottom: 0;
+  flex: 0 0 auto;
+  max-width: 100%;
+  margin: 0;
 }
 .search-item-right {
-  margin: 0 0 0 auto;
+  flex: 0 0 auto;
+  margin: 0;
 }
 .scenario-list {
   display: flex;
@@ -492,8 +475,9 @@ onMounted(() => {
 .f-scenario-card-header .listview-item-icon {
   border-radius: 21px;
   display: flex;
+  flex-shrink: 0;
   height: 42px;
-  margin-right: 20px;
+  margin-right: 12px;
   width: 42px;
   background-image: linear-gradient(-51deg, #78b5ff 0%, #4d98ff 50%);
 }
@@ -502,8 +486,19 @@ onMounted(() => {
   color: #fff;
   font-size: 22px;
 }
+.f-scenario-card-header .listview-item-main {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 8px;
+}
 .f-scenario-card-header .listview-item-title {
-  margin-bottom: 0;
+  grid-column: 1 / -1;
+  margin: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
   color: rgba(0, 0, 0, 0.85);
   font-size: 15px;
   font-weight: 500;
@@ -511,17 +506,18 @@ onMounted(() => {
   line-height: 1.4rem;
 }
 .f-scenario-card-header .listview-item-subtitle {
-  margin-bottom: 0;
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   color: #7a8dae;
   font-size: 13px;
   font-weight: 400;
 }
 .f-scenario-card-header .bage {
-  position: absolute;
-  top: 20px;
-  right: 20px;
   height: 20px;
-  width: 50px;
+  padding: 0 6px;
+  white-space: nowrap;
   border-radius: 10px;
   font-size: 12px;
   text-align: center;
@@ -539,7 +535,7 @@ onMounted(() => {
   color: #ff9800;
 }
 .f-scenario-card-content p {
-  margin: 0;
+  margin: 10px 0 0;
   color: #7a8dae;
   font-size: 13px;
   font-weight: 400;

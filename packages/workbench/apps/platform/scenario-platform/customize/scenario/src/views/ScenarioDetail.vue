@@ -91,7 +91,7 @@
           </el-col>
         </el-row>
         <el-form-item label="访问地址" prop="url">
-          <el-input v-model="form.url" maxlength="255" />
+          <el-input v-model="form.url" maxlength="255" placeholder="选填，默认使用当前平台的 IDE 地址" />
         </el-form-item>
         <el-form-item label="场景描述" prop="sceneDescription">
           <el-input v-model="form.sceneDescription" type="textarea" :rows="4" maxlength="300" show-word-limit />
@@ -201,14 +201,9 @@
       width="500px"
       class="premium-dialog"
     >
-      <p class="dialog-tip">{{ form.status === '1' ? '取消发布后，该场景将无法在场景平台中被访问并使用。' : '发布后，该场景将可以在场景平台中被访问并使用。' }}</p>
-      <el-form label-position="top" v-if="form.status !== '1'">
-        <el-form-item label="发布访问地址 (URL)">
-          <el-input v-model="form.url" placeholder="http(s)://example.com" clearable>
-            <template #prefix><el-icon><Link /></el-icon></template>
-          </el-input>
-        </el-form-item>
-      </el-form>
+      <p class="dialog-tip">{{ form.status === '1'
+        ? '取消发布后，若它是当前场景，租户成员将暂时无法进入场景。'
+        : '发布后，本租户的所有成员都将使用此场景。' }}</p>
       <template #footer>
         <div class="dialog-footer">
           <el-button @click="publishDialogVisible = false">暂不处理</el-button>
@@ -241,10 +236,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
+import { errorMessage } from '../../../../../../../src/utils/error-message';
+import { computed, inject, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import type { FormInstance, FormRules } from 'element-plus';
-import { Link, Plus } from '@element-plus/icons-vue';
+import { Plus } from '@element-plus/icons-vue';
 import { createArea, deleteArea, getAreaList, updateArea, publishScenario, uploadImage, downloadScenarioConfig } from '../api/scenario';
 import type { AreaPolygonInfo, AreaRecord, DomainOption, PolygonPoint, ScenarioRecord } from '../types/models';
 import PolygonCanvas from '../components/PolygonCanvas.vue';
@@ -266,11 +262,12 @@ const props = withDefaults(defineProps<{
 });
 
 const emit = defineEmits<{
-  submit: [payload: ScenarioSubmitPayload];
+  submit: [payload: ScenarioSubmitPayload, returnAfterSave?: boolean];
   cancel: [];
 }>();
 
 const isCreateMode = computed(() => props.mode === 'create');
+const tenantId = inject<string>('tenantId', '');
 const formRef = ref<FormInstance>();
 const form = reactive<ScenarioRecord>({
   sceneId: '',
@@ -384,7 +381,7 @@ async function persistAreaPolygonImmediately(areaId: string) {
     });
     ElMessage.success('区域空间已保存');
   } catch (error: any) {
-    ElMessage.error(error?.response?.data || '区域空间保存失败');
+    ElMessage.error(errorMessage(error, '区域空间保存失败'));
   }
 }
 
@@ -428,7 +425,7 @@ let mapCircle: any = null;
 // HTTPS 走 nginx 代理，HTTP 直连 8080（兼容 dev 模式）
 const host = typeof location !== 'undefined' && location.protocol === 'https:'
   ? '/solo-mte-8080'
-  : ((import.meta as any).env?.VITE_BASE_PATH || '').replace(/\/$/, '');
+  : ((import.meta as any).env?.VITE_BASE_PATH || '/solo-mte-8080').replace(/\/$/, '');
 
 function normalizeImagePath(path: string) {
   if (!path) return '';
@@ -440,7 +437,9 @@ function getFullImageUrl(url: string) {
   if (url.startsWith('http://') || url.startsWith('https://')) return url;
 
   const normalizedUrl = normalizeImagePath(url);
-  return host ? `${host}${normalizedUrl}` : normalizedUrl;
+  const path = host ? `${host}${normalizedUrl}` : normalizedUrl;
+  // 只给本服务的图片预览加租户参数，表单和导出包保留原始相对路径。
+  return /^\/file\/image\/\d+$/.test(normalizedUrl) ? `${path}?tenantId=${encodeURIComponent(tenantId)}` : path;
 }
 
 function beforeImageUpload(file: File) {
@@ -608,10 +607,6 @@ async function exportScenarioConfig() {
 }
 
 const publishScene = async () => {
-  if (form.status !== '1' && !form.url) {
-    ElMessage.warning('请输入发布访问地址');
-    return;
-  }
   publishSubmitting.value = true;
   try {
     const targetStatus = form.status === '1' ? '0' : '1';
@@ -623,10 +618,10 @@ const publishScene = async () => {
 
     form.status = targetStatus;
     publishDialogVisible.value = false;
-    ElMessage.success(targetStatus === '1' ? '场景发布成功' : '场景已取消发布');
-    emit('submit', { scenario: { ...form }, areas: [...areas.value] });
+    ElMessage.success(targetStatus === '1' ? '已发布并设为本租户的生效场景' : '场景已取消发布');
+    emit('submit', { scenario: { ...form }, areas: [...areas.value] }, false);
   } catch (error: any) {
-    ElMessage.error(error?.response?.data || '操作失败');
+    ElMessage.error(errorMessage(error, '操作失败'));
   } finally {
     publishSubmitting.value = false;
   }
@@ -753,7 +748,7 @@ async function submitArea() {
     areaDialogVisible.value = false;
     ElMessage.success('区域保存成功');
   } catch (error: any) {
-    ElMessage.error(error?.response?.data || '区域保存失败');
+    ElMessage.error(errorMessage(error, '区域保存失败'));
   } finally {
     areaSubmitting.value = false;
   }
@@ -771,7 +766,7 @@ async function handleDeleteArea(area: AreaRecord) {
     ElMessage.success('删除成功');
   } catch (error: any) {
     if (error === 'cancel' || error === 'close') return;
-    ElMessage.error(error?.response?.data || '删除失败');
+    ElMessage.error(errorMessage(error, '删除失败'));
   }
 }
 

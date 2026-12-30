@@ -1,4 +1,4 @@
-import { withCurrentUser } from '../../../../../../../src/utils/current-user';
+import { withCurrentTenant } from '../../../../../../../src/utils/current-user';
 import axios from 'axios' // 引入axios
 
 // HTTPS 走 nginx 代理，HTTP 直连 8080（兼容 dev 模式）
@@ -6,7 +6,7 @@ const getBaseURL = (): string => {
   if (typeof location !== 'undefined' && location.protocol === 'https:') {
     return '/solo-mte-8080';
   }
-  return (import.meta.env.VITE_BASE_PATH as string) || 'http://127.0.0.1:8080';
+  return (import.meta.env.VITE_BASE_PATH as string) || '/solo-mte-8080';
 };
 
 const service = axios.create({
@@ -15,7 +15,7 @@ const service = axios.create({
 })
 // http request 拦截�?
 service.interceptors.request.use(
-  withCurrentUser,
+  withCurrentTenant,
   (error) => {
     console.error(error)
     return Promise.reject(error)

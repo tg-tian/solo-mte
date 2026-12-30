@@ -8,7 +8,7 @@ import request from '../utils/request'
  * The raw path is preserved in the Pinia store so that the edit form shows
  * the original value and no prefix accumulation occurs on re-fetch.
  */
-export function resolveImageUrl(image?: string | null) {
+export function resolveImageUrl(image: string | null | undefined, tenantId: string) {
   if (!image) {
     return null
   }
@@ -16,6 +16,10 @@ export function resolveImageUrl(image?: string | null) {
     return image
   }
   const baseURL = request.defaults.baseURL
+  if (/^\/?file\/image\/\d+$/.test(image)) {
+    const base = (baseURL || '').replace(/\/+$/, '')
+    return `${base}/${image.replace(/^\//, '')}?tenantId=${encodeURIComponent(tenantId)}`
+  }
   if (!baseURL) {
     return image
   }
@@ -87,6 +91,7 @@ export const useAreaStore = defineStore('area', {
 
     async createArea(sceneId: number, data: Partial<Area>) {
       const payload = {
+        id: data.id,
         sceneId,
         name: data.name || '',
         description: data.description || '',

@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { getCurrentUserId } from '../utils/current-user';
+import { canManageTenants } from '../utils/current-user';
 import { FunctionGroup, FunctionGroupItem, FunctionItem, MenuGroup, MenuGroupItem, UseConfig, UseMenuData } from './types';
 import { ref } from 'vue';
 
@@ -140,11 +140,9 @@ export function useMenuData(): UseMenuData {
      * @returns 
      */
     async function getFunctionData(functionSourceUri: string): Promise<any[]> {
-        const [items, userId] = await Promise.all([
-            axios.get(functionSourceUri).then(response => response.data).catch(() => []),
-            getCurrentUserId().catch(() => '')
-        ]);
-        return items.filter(item => !item.adminOnly || userId === 'admin');
+        const items = await axios.get(functionSourceUri).then(response => response.data).catch(() => []);
+        const canManage = items.some(item => item.adminOnly) && await canManageTenants().catch(() => false);
+        return items.filter(item => !item.adminOnly || canManage);
     }
 
     /**
@@ -165,7 +163,7 @@ export function useMenuData(): UseMenuData {
      * @param functionSourceUri 功能菜单数据源Url
      */
     function generateFunctionMenu(functionSourceUri: string) {
-        getFunctionData(functionSourceUri).then((functionData: any[]) => {
+        return getFunctionData(functionSourceUri).then((functionData: any[]) => {
             const newMenuData = generateMenuGroups(functionData);
             loadMenuData(newMenuData);
         });

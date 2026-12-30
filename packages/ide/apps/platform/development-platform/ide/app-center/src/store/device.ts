@@ -3,7 +3,7 @@ import type { Device, ProviderConfig, DeviceCommand, WsMessage } from '../types/
 import { getDevices, createDevice, updateDevice, deleteDevice, discoverDevices, sendCommand } from '../api/device'
 import { getProviders, createProvider, updateProvider, deleteProvider } from '../api/provider'
 import { getMapperLoaderUrl, updateMapperLoaderUrl } from '../api/system'
-import { getCurrentUserId } from '../../../../../../../src/utils/current-user'
+import { getCurrentTenantId } from '../../../../../../../src/utils/current-user'
 
 let wsInstance: WebSocket | null = null
 let streamVersion = 0
@@ -61,24 +61,30 @@ export const useDeviceStore = defineStore('device', {
     },
 
     applyShadow(payload: Device) {
+      const discovered = this.discoveredDevices.find(item => item.deviceId === payload.deviceId)
+      if (discovered && discovered.isAccessible !== false) {
+        discovered.state = payload.state
+        discovered.metadata = payload.metadata
+        discovered.isAccessible = payload.isAccessible
+      }
       const index = this.devices.findIndex((item) => item.deviceId === payload.deviceId)
       if (index < 0) return
 
       const target = this.devices[index]
       if (!target) return
 
-      if (payload.deviceName !== undefined) target.deviceName = payload.deviceName
+      // 名称、点位和所属区域来自当前租户的场景绑定，设备上报只更新运行状态。
+      const location = target.state?.reported?.location
       if (payload.provider !== undefined) target.provider = payload.provider
       if (payload.category !== undefined) target.category = payload.category
       if (payload.metaModel !== undefined) target.metaModel = payload.metaModel
       if (payload.isAccessible !== undefined) target.isAccessible = payload.isAccessible
-      if (payload.pointX !== undefined) target.pointX = payload.pointX
-      if (payload.pointY !== undefined) target.pointY = payload.pointY
 
       target.state = {
         reported: {
           ...(target.state?.reported || {}),
           ...(payload.state?.reported || {}),
+          ...(location === undefined ? {} : { location }),
         },
         desired: {
           ...(target.state?.desired || {}),
@@ -99,15 +105,15 @@ export const useDeviceStore = defineStore('device', {
       if (wsInstance || connecting) return
       const version = ++streamVersion
       connecting = true
-      let userId: string
+      let tenantId: string
       try {
-        userId = await getCurrentUserId()
+        tenantId = await getCurrentTenantId()
       } finally {
         if (version === streamVersion) connecting = false
       }
       if (version !== streamVersion) return
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-      const socket = new WebSocket(`${protocol}//${window.location.host}/ws?userId=${encodeURIComponent(userId)}`)
+      const socket = new WebSocket(`${protocol}//${window.location.host}/ws?tenantId=${encodeURIComponent(tenantId)}`)
       wsInstance = socket
       socket.onmessage = (event) => {
         if (socket !== wsInstance) return

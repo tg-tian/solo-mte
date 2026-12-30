@@ -20,7 +20,7 @@
                 </el-form-item>
               </el-form>
               <div class="device-actions">
-                <el-button type="primary" @click="selectPageVisible = true">添加设备</el-button>
+                <el-button type="primary" :loading="discovering" @click="openDiscovery">添加设备</el-button>
                 <el-button type="primary" @click="openLibraryConfig">配置设备库</el-button>
                 <el-button type="primary" @click="handleConfig">物理平台配置</el-button>
               </div>
@@ -493,6 +493,19 @@ const currentActionName = ref('')
 const currentActionDef = ref<any>(null)
 const actionFormModel = ref<Record<string, any>>({})
 
+const discovering = ref(false)
+async function openDiscovery() {
+  discovering.value = true
+  try {
+    await deviceStore.discoverDevices()
+    selectPageVisible.value = true
+  } catch {
+    ElMessage.error('无法获取已发现设备，请检查接入服务')
+  } finally {
+    discovering.value = false
+  }
+}
+
 function resetSearch() {
   searchForm.value.name = ''
   searchForm.value.status = undefined
@@ -818,12 +831,8 @@ function isInCurrentListByShadow(row: Device) {
   return (deviceStore.devices || []).some((item: Device) => item.deviceId === row.deviceId)
 }
 
-function getWorkbenchBaseUrl() {
-  return import.meta.env.VITE_WORKBENCH_TARGET_BASE_URL || 'http://139.196.239.110:5173/'
-}
-
 function buildWorkbenchUrl(menuPath: string, query: Record<string, string | number | undefined> = {}) {
-  const url = new URL(menuPath, getWorkbenchBaseUrl())
+  const url = new URL(`/apps/workbench/${menuPath}`, window.location.origin)
   Object.entries(query).forEach(([key, value]) => {
     if (value !== undefined && value !== null && `${value}` !== '') {
       url.searchParams.set(key, String(value))
@@ -833,6 +842,14 @@ function buildWorkbenchUrl(menuPath: string, query: Record<string, string | numb
 }
 
 function openWorkbenchForDevice(row: Device) {
+  if (row.inaccessibleReason === 'device_not_granted') {
+    ElMessage.warning('当前租户未获此设备的使用权限')
+    return
+  }
+  if (row.inaccessibleReason === 'missing_tenant_model') {
+    ElMessage.warning('请先为当前租户导入或关联该设备模型')
+    return
+  }
   if (row.inaccessibleReason === 'missing_library_url') {
     openLibraryConfig()
     ElMessage.warning('请先配置设备库地址，再继续处理设备模型或 Mapper')
@@ -842,7 +859,7 @@ function openWorkbenchForDevice(row: Device) {
   const deviceId = row.deviceId || ''
   const deviceName = row.deviceName || ''
   const provider = row.provider || ''
-  const deviceModel = (row as any).deviceModel || ''
+  const deviceModel = row.deviceModel || ''
   const category = row.category || ''
 
   const commonQuery = {

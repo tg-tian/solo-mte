@@ -1,4 +1,4 @@
-import { getCurrentUserId } from '../../../../../../src/utils/current-user';
+import { getCurrentTenantId } from '../../../../../../src/utils/current-user';
 import { createApp } from 'vue';
 import ElementPlus from 'element-plus';
 import 'element-plus/dist/index.css';
@@ -15,10 +15,11 @@ import FAAppCenter from './app';
 // 导入 app-center 的样式
 import './style.css';
 
-getCurrentUserId().then((userId) => {
+getCurrentTenantId().then((tenantId) => {
   const app = createApp(FAAppCenter);
+  app.provide('tenantId', tenantId);
   const pinia = createPinia();
-  pinia.use(createPersistedState({ key: (key) => `ide:${encodeURIComponent(userId)}:${key}` }));
+  pinia.use(createPersistedState({ key: (key) => `ide:tenant:${encodeURIComponent(tenantId)}:${key}` }));
   app.use(pinia);
   app.use(ElementPlus);
 

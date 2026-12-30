@@ -1,4 +1,4 @@
-import { getCurrentUserId } from '../../../../../../src/utils/current-user';
+import { getCurrentTenantId } from '../../../../../../src/utils/current-user';
 import { createApp } from 'vue';
 import ElementPlus, { ElMessage } from 'element-plus';
 import 'element-plus/dist/index.css';
@@ -7,11 +7,11 @@ import { createPersistedState } from 'pinia-plugin-persistedstate';
 import router from './router';
 import App from './App.vue';
 
-getCurrentUserId().then((userId) => {
+getCurrentTenantId().then((tenantId) => {
   const app = createApp(App);
   const pinia = createPinia();
   pinia.use(createPersistedState({
-    key: (storeKey) => `workbench:${encodeURIComponent(userId)}:${storeKey}`
+    key: (storeKey) => `workbench:tenant:${encodeURIComponent(tenantId)}:${storeKey}`
   }));
 
   app.use(pinia);
